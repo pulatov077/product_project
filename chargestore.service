@@ -1,0 +1,15 @@
+[Unit]
+Description=ChargeZone E-Commerce Full Stack Server
+After=network.target mongodb.service
+
+[Service]
+Type=forking
+User=muhammadxon
+WorkingDirectory=/home/muhammadxon/savdo sayt
+ExecStart=/bin/bash "/home/muhammadxon/savdo sayt/start.sh"
+ExecStop=/bin/bash "/home/muhammadxon/savdo sayt/stop.sh"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

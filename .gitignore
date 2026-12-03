@@ -1,0 +1,19 @@
+# Environment variables & secrets
+.env
+Backend/.env
+Frontend/.env
+*.env.local
+
+# Dependencies
+node_modules/
+Backend/node_modules/
+Frontend/node_modules/
+
+# Logs & runtime PIDs
+*.log
+.backend.pid
+.frontend.pid
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
