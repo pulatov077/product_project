@@ -861,7 +861,7 @@
                 try {
                     const res = await fetch(apiUrl('/api/upload'), {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
                         body: JSON.stringify({ image: base64Data })
                     });
                     const data = await res.json();
@@ -1168,7 +1168,7 @@
             list.innerHTML = '<p style="color:#94a3b8; text-align:center; padding:1rem 0;">Yuklanmoqda...</p>';
 
             try {
-                const res = await fetch(apiUrl('/api/promocodes'));
+                const res = await fetch(apiUrl('/api/promocodes'), { headers: getAuthHeaders() });
                 const data = await res.json();
                 if (data.success && Array.isArray(data.data) && data.data.length > 0) {
                     list.innerHTML = data.data.map(p => `
@@ -1201,7 +1201,7 @@
             try {
                 const res = await fetch(apiUrl('/api/promocodes'), {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
                     body: JSON.stringify({ code, type, value, minOrderAmount })
                 });
                 const data = await res.json();
@@ -1221,7 +1221,10 @@
         async function deletePromocode(id, code) {
             if (!confirm(`"${code}" promokodini o'chirmoqchimisiz?`)) return;
             try {
-                const res = await fetch(apiUrl(`/api/promocodes/${id}`), { method: 'DELETE' });
+                const res = await fetch(apiUrl(`/api/promocodes/${id}`), {
+                    method: 'DELETE',
+                    headers: getAuthHeaders()
+                });
                 const data = await res.json();
                 if (data.success) {
                     showToast("Promokod o'chirildi");

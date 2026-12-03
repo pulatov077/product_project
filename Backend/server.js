@@ -292,7 +292,7 @@ app.post('/api/register', async (req, res) => {
             name,
             email,
             password: hashedPassword,
-            role: role === 'admin' ? 'admin' : 'user',
+            role: 'user',
             phone: phone || undefined,
             isPhoneVerified: !phone,
             phoneVerificationCode: verificationCode,
@@ -306,10 +306,12 @@ app.post('/api/register', async (req, res) => {
             await sendSMS(phone, `Sizning ChargeStore tasdiqlash kodingiz: ${verificationCode}`);
         }
 
+        const exposeDevCode = !process.env.TWILIO_ACCOUNT_SID && process.env.NODE_ENV !== 'production';
+
         res.status(201).json({
             success: true,
             message: "Foydalanuvchi muvaffaqiyatli ro'yxatdan o'tdi",
-            verificationCode: verificationCode || undefined,
+            verificationCode: (exposeDevCode && verificationCode) ? verificationCode : undefined,
             data: { 
                 id: newUser._id, 
                 name: newUser.name, 
@@ -463,13 +465,9 @@ app.post('/api/login', async (req, res) => {
         let isMatch = false;
         if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
             isMatch = true;
-        } else {
+        } else if (typeof user.password === 'string' && user.password.startsWith('$2')) {
             try {
-                if (typeof user.password === 'string' && user.password.startsWith('$2')) {
-                    isMatch = await bcrypt.compare(password, user.password);
-                } else {
-                    isMatch = (password === user.password);
-                }
+                isMatch = await bcrypt.compare(password, user.password);
             } catch (err) {
                 isMatch = false;
             }
@@ -505,7 +503,7 @@ app.post('/api/login', async (req, res) => {
 });
 
 // Foydalanuvchilar (Admin)
-app.get('/api/users', async (req, res) => {
+app.get('/api/users', requireAdmin, async (req, res) => {
     try {
         const users = await User.find().select('-password').sort({ createdAt: -1 });
         res.json({ success: true, data: users });
@@ -515,7 +513,7 @@ app.get('/api/users', async (req, res) => {
 });
 
 // Foydalanuvchini qora ro'yxatga olish / chiqarish
-app.put('/api/users/:id/blacklist', async (req, res) => {
+app.put('/api/users/:id/blacklist', requireAdmin, async (req, res) => {
     try {
         const { isBlacklisted, reason } = req.body || {};
         const user = await User.findByIdAndUpdate(
@@ -564,7 +562,8 @@ app.get('/api/products', async (req, res) => {
         }
 
         if (search) {
-            const regex = new RegExp(String(search).trim(), 'i');
+            const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(escaped, 'i');
             filter.$or = [
                 { title: regex },
                 { category: regex },
@@ -656,7 +655,7 @@ app.post('/api/products/:id/reviews', async (req, res) => {
 });
 
 // Rasm yuklash API (Kompyuter yoki telefondan rasm yuklash)
-app.post('/api/upload', (req, res) => {
+app.post('/api/upload', requireAdmin, (req, res) => {
     try {
         const { image } = req.body || {};
         if (!image) {
@@ -671,9 +670,15 @@ app.post('/api/upload', (req, res) => {
             }
             let ext = matches[1].toLowerCase();
             if (ext === 'jpeg') ext = 'jpg';
-            if (ext.includes('svg')) ext = 'svg';
+            const allowedExts = ['png', 'jpg', 'webp', 'gif'];
+            if (!allowedExts.includes(ext)) {
+                return res.status(400).json({ success: false, message: "Faqat PNG, JPG, WEBP yoki GIF rasmlar qabul qilinadi" });
+            }
 
             const buffer = Buffer.from(matches[2], 'base64');
+            if (buffer.length > 5 * 1024 * 1024) {
+                return res.status(400).json({ success: false, message: "Rasm hajmi 5MB dan oshmasligi kerak" });
+            }
             const filename = `prod_${Date.now()}_${Math.floor(Math.random() * 10000)}.${ext}`;
             const destPath = path.join(uploadsDir, filename);
 
@@ -692,7 +697,7 @@ app.post('/api/upload', (req, res) => {
 });
 
 // Mahsulot qo'shish (Admin)
-app.post('/api/products', async (req, res) => {
+app.post('/api/products', requireAdmin, async (req, res) => {
     try {
         const { title, category, spec, price, badge, image } = req.body || {};
 
@@ -720,7 +725,7 @@ app.post('/api/products', async (req, res) => {
 });
 
 // Mahsulotni tahrirlash (Admin)
-app.put('/api/products/:id', async (req, res) => {
+app.put('/api/products/:id', requireAdmin, async (req, res) => {
     try {
         const product = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
         if (!product) return res.status(404).json({ success: false, message: 'Mahsulot topilmadi' });
@@ -731,7 +736,7 @@ app.put('/api/products/:id', async (req, res) => {
 });
 
 // Mahsulotni o'chirish (Admin)
-app.delete('/api/products/:id', async (req, res) => {
+app.delete('/api/products/:id', requireAdmin, async (req, res) => {
     try {
         const product = await Product.findByIdAndDelete(req.params.id);
         if (!product) return res.status(404).json({ success: false, message: 'Mahsulot topilmadi' });
@@ -789,7 +794,7 @@ app.post('/api/promocodes/apply', async (req, res) => {
 });
 
 // Barcha promokodlar (Admin)
-app.get('/api/promocodes', async (req, res) => {
+app.get('/api/promocodes', requireAdmin, async (req, res) => {
     try {
         const promos = await Promocode.find().sort({ createdAt: -1 });
         res.json({ success: true, data: promos });
@@ -799,7 +804,7 @@ app.get('/api/promocodes', async (req, res) => {
 });
 
 // Yangi promokod yaratish (Admin)
-app.post('/api/promocodes', async (req, res) => {
+app.post('/api/promocodes', requireAdmin, async (req, res) => {
     try {
         const { code, type, discountType, value, discountValue, minOrderAmount } = req.body || {};
         const finalValue = value !== undefined ? Number(value) : Number(discountValue);
@@ -828,7 +833,7 @@ app.post('/api/promocodes', async (req, res) => {
 });
 
 // Promokodni o'chirish (Admin)
-app.delete('/api/promocodes/:id', async (req, res) => {
+app.delete('/api/promocodes/:id', requireAdmin, async (req, res) => {
     try {
         const deleted = await Promocode.findByIdAndDelete(req.params.id);
         if (!deleted) return res.status(404).json({ success: false, message: "Promokod topilmadi" });
@@ -882,11 +887,41 @@ app.post('/api/orders', async (req, res) => {
             userId = null;
         }
 
-        const calculatedTotal = items.reduce((sum, item) => {
-            return sum + (Number(item.price || 0) * (Number(item.quantity) || 1));
-        }, 0);
+        // Server tarafda mahsulot narxlari va promokodni bazadan tekshirish
+        const verifiedItems = [];
+        for (const item of items) {
+            const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+            let dbProduct = null;
+            if (item.productId && mongoose.Types.ObjectId.isValid(String(item.productId))) {
+                dbProduct = await Product.findById(item.productId);
+            }
+            if (!dbProduct) {
+                return res.status(400).json({ success: false, message: `Mahsulot topilmadi: ${item.title || item.productId || ''}` });
+            }
+            verifiedItems.push({
+                productId: String(dbProduct._id),
+                title: dbProduct.title,
+                price: dbProduct.price,
+                quantity: qty,
+                image: dbProduct.image || item.image || ''
+            });
+        }
 
-        const discount = Number(discountAmount || 0);
+        const calculatedTotal = verifiedItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+
+        let discount = 0;
+        let appliedPromoCode = null;
+        if (promoCode) {
+            const cleanCode = String(promoCode).toUpperCase().trim();
+            const promo = await Promocode.findOne({ code: cleanCode, isActive: true });
+            if (promo && (!promo.expiresAt || promo.expiresAt > new Date()) && (!promo.minOrderAmount || calculatedTotal >= promo.minOrderAmount)) {
+                discount = promo.type === 'percent'
+                    ? Math.round((calculatedTotal * promo.value) / 100)
+                    : promo.value;
+                discount = Math.min(discount, calculatedTotal);
+                appliedPromoCode = promo.code;
+            }
+        }
 
         // Yetkazib berish narxini hisoblash
         let deliveryFee = 0;
@@ -898,17 +933,17 @@ app.post('/api/orders', async (req, res) => {
             deliveryFee = calculatedTotal >= 200000 ? 0 : 15000;
         }
 
-        const finalPrice = Math.max(0, (totalPrice ? Number(totalPrice) : calculatedTotal) - discount + deliveryFee);
+        const finalPrice = Math.max(0, calculatedTotal - discount + deliveryFee);
         const warrantyCode = 'CZ-WAR-' + Math.floor(100000 + Math.random() * 900000);
 
         const order = new Order({
-            items,
+            items: verifiedItems,
             totalPrice: calculatedTotal,
             discountAmount: discount,
             deliveryFee,
             deliveryType: isExpress ? 'express' : 'standard',
             finalPrice,
-            promoCode: promoCode ? String(promoCode).toUpperCase() : null,
+            promoCode: appliedPromoCode,
             userId,
             customerName: String(customerName).trim(),
             customerEmail: customerEmail ? String(customerEmail).toLowerCase().trim() : '',
@@ -940,7 +975,7 @@ app.post('/api/orders', async (req, res) => {
 });
 
 // Barcha buyurtmalar (Admin)
-app.get('/api/orders', async (req, res) => {
+app.get('/api/orders', requireAdmin, async (req, res) => {
     try {
         const orders = await Order.find().sort({ createdAt: -1 });
         res.json({ success: true, count: orders.length, data: orders });
@@ -970,10 +1005,13 @@ app.get('/api/orders/track', async (req, res) => {
 });
 
 // Bitta buyurtma tafsiloti
-app.get('/api/orders/:id', async (req, res) => {
+app.get('/api/orders/:id', authenticateToken, async (req, res) => {
     try {
         const order = await Order.findById(req.params.id);
         if (!order) return res.status(404).json({ success: false, message: 'Buyurtma topilmadi' });
+        if (req.user.role !== 'admin' && String(order.userId || '') !== String(req.user.id)) {
+            return res.status(403).json({ success: false, message: 'Ruxsat berilmagan' });
+        }
         res.json({ success: true, data: order });
     } catch (error) {
         res.status(500).json({ success: false, message: 'Buyurtmani olishda xatolik' });
@@ -981,7 +1019,7 @@ app.get('/api/orders/:id', async (req, res) => {
 });
 
 // Buyurtma holatini yangilash (Admin)
-app.put('/api/orders/:id/status', async (req, res) => {
+app.put('/api/orders/:id/status', requireAdmin, async (req, res) => {
     try {
         const { status, note } = req.body || {};
         if (!status) return res.status(400).json({ success: false, message: 'Status maydoni majburiy' });
@@ -1002,7 +1040,7 @@ app.put('/api/orders/:id/status', async (req, res) => {
 // 5. STATISTIKA DASHBOARDI (ADMIN)
 // ==========================================
 
-app.get('/api/admin/stats', async (req, res) => {
+app.get('/api/admin/stats', requireAdmin, async (req, res) => {
     try {
         const totalProducts = await Product.countDocuments();
         const totalUsers = await User.countDocuments();
@@ -1043,7 +1081,7 @@ app.get('/api/admin/stats', async (req, res) => {
 });
 
 // Telegram Test
-app.post('/api/telegram/test', async (req, res) => {
+app.post('/api/telegram/test', requireAdmin, async (req, res) => {
     try {
         const { botToken, chatId } = req.body || {};
         const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
